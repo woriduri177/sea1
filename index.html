@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>차근차근 시계 보기 퀴즈</title>
+    <style>
+        :root {
+            --primary: #4A90E2;
+            --secondary: #FFD166;
+            --success: #06D6A0;
+            --text: #2B2D42;
+            --bg: #F8F9FA;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Nanum Square', 'Malgun Gothic', sans-serif;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            width: 100%;
+            max-width: 500px;
+            padding: 25px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 프로그레스 바 & 캐릭터 */
+        .progress-container {
+            margin-bottom: 25px;
+            position: relative;
+            background: #E9ECEF;
+            height: 16px;
+            border-radius: 10px;
+        }
+
+        .progress-bar {
+            background: var(--success);
+            height: 100%;
+            width: 0%;
+            border-radius: 10px;
+            transition: width 0.5s ease-in-out;
+        }
+
+        .character {
+            position: absolute;
+            top: -25px;
+            left: 0%;
+            font-size: 28px;
+            transform: translateX(-50%);
+            transition: left 0.5s ease-in-out;
+        }
+
+        /* 문제 텍스트 */
+        .question-box {
+            background: #EDF2F7;
+            padding: 15px;
+            border-radius: 16px;
+            margin-bottom: 25px;
+        }
+
+        .question-text {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--primary);
+        }
+
+        /* 캔버스 영역 */
+        .canvas-container {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            margin: 0 auto 25px auto;
+        }
+
+        canvas {
+            border-radius: 50%;
+            background: #fff;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+
+        /* 제어 버튼 */
+        .btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(74, 144, 226, 0.3);
+            transition: transform 0.1s, background-color 0.2s;
+            width: 100%;
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn-success {
+            background: var(--success);
+            box-shadow: 0 4px 15px rgba(6, 214, 160, 0.3);
+        }
+
+        /* 결과/리셋 화면 */
+        .screen {
+            display: none;
+        }
+
+        .screen.active {
+            display: block;
+        }
+
+        .celebration-title {
+            font-size: 32px;
+            font-weight: bold;
+            color: #FF6B6B;
+            margin-bottom: 15px;
+        }
+
+        .celebration-sub {
+            font-size: 18px;
+            margin-bottom: 30px;
+            line-height: 1.5;
+        }
+
+        /* 폭죽용 피드백 캔버스 */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 999;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="confetti-canvas"></canvas>
+
+    <div class="container">
+        <!-- 퀴즈 플레이 화면 -->
+        <div id="game-screen" class="screen active">
+            <div class="progress-container">
+                <div class="character" id="char">🏃‍♂️</div>
+                <div class="progress-bar" id="progress"></div>
+            </div>
+
+            <div class="question-box">
+                <p style="font-size: 14px; color: #718096; margin-bottom: 5px;" id="stage-indicator">1번째 문제</p>
+                <div class="question-text" id="question-target">오후 2시 30분</div>
+            </div>
+
+            <div class="canvas-container">
+                <canvas id="clock" width="320" height="320"></canvas>
+            </div>
+
+            <button class="btn" id="submit-btn" onclick="checkAnswer()">다 그렸어요! 정답 확인</button>
+        </div>
+
+        <!-- 결과 완료 화면 -->
+        <div id="result-screen" class="screen">
+            <div style="font-size: 80px; margin-bottom: 20px;">🏆</div>
+            <h2 class="celebration-title">대단해요! 모두 맞혔어요!</h2>
+            <p class="celebration-sub">최고예요! 시계 보기 박사가 되었네요.<br>다음 단계도 힘차게 도전해 볼까요?</p>
+            <button class="btn btn-success" onclick="resetGame()">처음부터 다시 하기</button>
+        </div>
+    </div>
+
+    <script>
+        // Web Audio API를 이용한 비프음 발생 함수 (서버나 오디오 파일 연결이 없어도 소리가 남)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'correct') {
+                // 따르릉 딩동댕 청량한 도-미-솔 소리
+                const now = audioCtx.currentTime;
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, now); // 도
+                osc.frequency.setValueAtTime(659.25, now + 0.1); // 미
+                osc.frequency.setValueAtTime(783.99, now + 0.2); // 솔
+                osc.frequency.setValueAtTime(1046.50, now + 0.3); // 높은 도
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            } else if (type === 'complete') {
+                // 레벨 완료 팡파레
+                const now = audioCtx.currentTime;
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, now);
+                osc.frequency.setValueAtTime(783.99, now + 0.15);
+                osc.frequency.setValueAtTime(1046.50, now + 0.3);
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.8);
+                osc.start(now);
+                osc.stop(now + 0.8);
+            }
+        }
+
+        // 게임 변수 관리
+        let currentStep = 1;
+        const totalSteps = 5;
+        let targetHour = 12;
+        let targetMinute = 0;
+
+        // 학생이 조작 중인 임시 시계 바늘 값
+        let userHour = 12;
+        let userMinute = 0;
+
+        // 캔버스 객체 설정
+        const canvas = document.getElementById('clock');
+        const ctx = canvas.getContext('2d');
+        const radius = canvas.width / 2;
+        ctx.translate(radius, radius);
+        const clockRadius = radius * 0.9;
+
+        // 마우스/터치 드래그 상태 관리
+        let isDragging = false;
+        let activeHand = null; // 'hour' 또는 'minute'
+
+        // 5문제를 채우기 위한 랜덤 시간 생성 함수 (5분 단위)
+        function generateRandomTime() {
+            targetHour = Math.floor(Math.random() * 12) + 1;
+            targetMinute = Math.floor(Math.random() * 12) * 5; // 0, 5, 10 ... 55
+            
+            // UI 업데이트
+            document.getElementById('stage-indicator').innerText = `${currentStep}번째 문제`;
+            document.getElementById('question-target').innerText = `${targetHour}시 ${targetMinute === 0 ? '정각' : targetMinute + '분'}`;
+            
+            // 학생 바늘 위치 초기화 (정답과 겹치지 않게 무작위 배치)
+            userHour = 12;
+            userMinute = 0;
+            if(userHour === targetHour && userMinute === targetMinute) {
+                userHour = (targetHour % 12) + 1;
+            }
+            
+            drawClock();
+        }
+
+        // 시계 그리기 메인 함수
+        function drawClock() {
+            ctx.clearRect(-radius, -radius, canvas.width, canvas.height);
+            
+            // 1. 시계 판 배경
+            ctx.beginPath();
+            ctx.arc(0, 0, clockRadius, 0, 2 * Math.PI);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            // 2. 시계 숫자 그리기
+            ctx.font = "bold 22px 'Nanum Square'";
+            ctx.textBaseline = "middle";
+            ctx.textAlign = "center";
+            ctx.fillStyle = varColor('--text');
+            for (let num = 1; num <= 12; num++) {
+                let ang = num * Math.PI / 6;
+                ctx.rotate(ang);
+                ctx.translate(0, -clockRadius * 0.82);
+                ctx.rotate(-ang);
+                ctx.fillText(num.toString(), 0, 0);
+                ctx.rotate(ang);
+                ctx.translate(0, clockRadius * 0.82);
+                ctx.rotate(-ang);
+            }
+
+            // 3. 5분 단위 눈금 표시
+            for (let i = 0; i < 60; i += 5) {
+                let ang = i * Math.PI / 30;
+                ctx.rotate(ang);
+                ctx.beginPath();
+                ctx.moveTo(0, -clockRadius * 0.92);
+                ctx.lineTo(0, -clockRadius * 0.98);
+                ctx.strokeStyle = i % 15 === 0 ? '#FF6B6B' : '#A0AEC0';
+                ctx.lineWidth = i % 15 === 0 ? 4 : 2;
+                ctx.stroke();
+                ctx.rotate(-ang);
+            }
+
+            // 4. 중앙 고정 핀 내부 그림자용 배경
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, 2 * Math.PI);
+            ctx.fillStyle = '#333';
+            ctx.fill();
+
+            // 5. 짧은 바늘 (시침 - 학생 조작)
+            // 시침은 분에 따라 부드럽게 움직이도록 세팅
+            let hourAngle = (userHour % 12) * Math.PI / 6 + (userMinute * Math.PI / (6 * 60));
+            drawHand(hourAngle, clockRadius * 0.5, 9, '#4A90E2'); // 두껍고 파란 바늘
+
+            // 6. 긴 바늘 (분침 - 학생 조작)
+            let minuteAngle = userMinute * Math.PI / 30;
+            drawHand(minuteAngle, clockRadius * 0.75, 5, '#E63946'); // 얇고 빨간 바늘
+        }
+
+        function drawHand(angle, length, width, color) {
+            ctx.beginPath();
+            ctx.lineWidth = width;
+            ctx.lineCap = "round";
+            ctx.strokeStyle = color;
+            ctx.moveTo(0, 0);
+            ctx.rotate(angle);
+            ctx.lineTo(0, -length);
+            ctx.stroke();
+            ctx.rotate(-angle);
+        }
+
+        function varColor(name) {
+            return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        }
+
+        // 클릭/터치 좌표 해석 및 각도 계산
+        function getEventLocation(e) {
+            const rect = canvas.getBoundingClientRect();
+            let clientX = e.clientX;
+            let clientY = e.clientY;
+            
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            }
+            
+            return {
+                x: clientX - rect.left - radius,
+                y: clientY - rect.top - radius
+            };
+        }
+
+        function handleStart(e) {
+            e.preventDefault();
+            isDragging = true;
+            const loc = getEventLocation(e);
+            
+            // 중심점으로부터 거리를 계산하여 어떤 바늘과 가까운지 판단
+            const distance = Math.sqrt(loc.x*loc.x + loc.y*loc.y);
+            
+            // 터치 영역 안정성을 위해 짧은 바늘 영역과 긴 바늘 영역 구분
+            if (distance < clockRadius * 0.55) {
+                activeHand = 'hour';
+            } else {
+                activeHand = 'minute';
+            }
+            handleMove(e);
+        }
+
+        function handleMove(e) {
+            if (!isDragging) return;
+            e.preventDefault();
+            const loc = getEventLocation(e);
+            
+            // 중심점을 기준으로 이동한 각도 계산 (라디안)
+            let angle = Math.atan2(loc.y, loc.x) + Math.PI / 2;
+            if (angle < 0) angle += 2 * Math.PI;
+
+            if (activeHand === 'minute') {
+                // 분 단위 세팅 (5분 간격 격자 자석 효과)
+                let minuteVal = Math.round((angle * 30) / Math.PI);
+                if (minuteVal >= 60) minuteVal = 0;
+                // 5분 단위 스냅 기능
+                userMinute = Math.round(minuteVal / 5) * 5;
+                if (userMinute === 60) userMinute = 0;
+            } else if (activeHand === 'hour') {
+                // 시 단위 세팅 (1~12시 결정)
+                let hourVal = ((angle * 6) / Math.PI);
+                userHour = Math.round(hourVal);
+                if (userHour === 0) userHour = 12;
+                if (userHour > 12) userHour = 12;
+            }
+            
+            drawClock();
+        }
+
+        function handleEnd() {
+            isDragging = false;
+            activeHand = null;
+        }
+
+        // 이벤트 연결
+        canvas.addEventListener('mousedown', handleStart);
+        canvas.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+
+        canvas.addEventListener('touchstart', handleStart, {passive: false});
+        canvas.addEventListener('touchmove', handleMove, {passive: false});
+        window.addEventListener('touchend', handleEnd);
+
+        // 정답 확인 버튼 동작
+        function checkAnswer() {
+            // 정답 판단 기준 (5분 단위 조작이므로 정수 단위 비교 가능)
+            if (userHour === targetHour && userMinute === targetMinute) {
+                startConfetti();
+                playSound('correct');
+                
+                // 프로그레스바 및 게이지 조정
+                let progressPercentage = (currentStep / totalSteps) * 100;
+                document.getElementById('progress').style.width = `${progressPercentage}%`;
+                document.getElementById('char').style.left = `${progressPercentage}%`;
+
+                setTimeout(() => {
+                    if (currentStep < totalSteps) {
+                        currentStep++;
+                        generateRandomTime();
+                    } else {
+                        // 5문제 최종 완료
+                        playSound('complete');
+                        document.getElementById('game-screen').classList.remove('active');
+                        document.getElementById('result-screen').classList.add('active');
+                    }
+                }, 1500); // 정답 화면 연출을 충분히 즐기도록 1.5초 후 이동
+            } else {
+                // 오답일 경우 가볍게 진동하는 듯한 알림 인터페이스
+                const sbt = document.getElementById('submit-btn');
+                sbt.innerText = "다시 한번 바늘을 확인해 볼까요? 🤔";
+                sbt.style.background = '#FF6B6B';
+                setTimeout(() => {
+                    sbt.innerText = "다 그렸어요! 정답 확인";
+                    sbt.style.background = varColor('--primary');
+                }, 2000);
+            }
+        }
+
+        // 초기화 및 게임 리셋
+        function resetGame() {
+            currentStep = 1;
+            document.getElementById('progress').style.width = `0%`;
+            document.getElementById('char').style.left = `0%`;
+            document.getElementById('result-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            generateRandomTime();
+        }
+
+        // --- 단순 폭죽 효과 (콘페티 제어 스크립트) ---
+        const confCanvas = document.getElementById('confetti-canvas');
+        const confCtx = confCanvas.getContext('2d');
+        let confettiPieces = [];
+        let confettiAnimationId = null;
+
+        function resizeConfettiCanvas() {
+            confCanvas.width = window.innerWidth;
+            confCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeConfettiCanvas);
+        resizeConfettiCanvas();
+
+        function startConfetti() {
+            confettiPieces = [];
+            for (let i = 0; i < 100; i++) {
+                confettiPieces.push({
+                    x: Math.random() * confCanvas.width,
+                    y: Math.random() * confCanvas.height - confCanvas.height,
+                    color: `hsl(${Math.random() * 360}, 100%, 50%)`,
+                    size: Math.random() * 8 + 6,
+                    speed: Math.random() * 5 + 4,
+                    angle: Math.random() * 2 * Math.PI
+                });
+            }
+            if (confettiAnimationId) cancelAnimationFrame(confettiAnimationId);
+            animateConfetti();
+            setTimeout(() => { confettiPieces = []; }, 2000); // 2초 후 자동 정지
+        }
+
+        function animateConfetti() {
+            confCtx.clearRect(0, 0, confCanvas.width, confCanvas.height);
+            let hasActive = false;
+            confettiPieces.forEach(p => {
+                if (p.y < confCanvas.height) {
+                    hasActive = true;
+                    p.y += p.speed;
+                    p.x += Math.sin(p.angle) * 2;
+                    confCtx.fillStyle = p.color;
+                    confCtx.fillRect(p.x, p.y, p.size, p.size);
+                }
+            });
+            if (hasActive) {
+                confettiAnimationId = requestAnimationFrame(animateConfetti);
+            }
+        }
+
+        // 게임 자동 실행 시작
+        generateRandomTime();
+    </script>
+</body>
+</html>
